@@ -2,6 +2,7 @@
 """Small Xcode MCP fixture with core, device, admin, and secret results."""
 
 import json
+import os
 import sys
 
 BASE = [
@@ -14,6 +15,11 @@ DEVICE = [
     "GetConsoleOutput", "DeviceInteractionEndSession",
 ]
 ADMIN = ["XcodeNewTarget", "AddEntitlement", "XcodeRM"]
+if os.environ.get("FAKE_XCODE_PROFILE") == "27.3":
+    REMOVED_IN_27_3 = {"XcodeRead", "XcodeGrep", "XcodeGlob"}
+    BASE = [name for name in BASE if name not in REMOVED_IN_27_3]
+    BASE.extend(["XcodeRefreshCodeIssuesInFile", "RunProject"])
+    ADMIN.append("XcodeMessageSend")
 TOOLS = [
     {"name": name, "description": f"{name} builds and inspects an iOS project", "inputSchema": {"type": "object", "properties": {}}}
     for name in BASE

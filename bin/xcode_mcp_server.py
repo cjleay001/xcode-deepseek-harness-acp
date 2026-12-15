@@ -17,21 +17,26 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
     from mcp_stdio import McpStdioClient, SUPPORTED_PROTOCOL_VERSIONS
 
-BASE_TOOLS = [
+BASE_TOOL_PREFERENCES = [
     "XcodeOpenWorkspace",
     "XcodeListWorkspaces",
     "XcodeListSchemes",
     "XcodeListTargets",
-    "XcodeRead",
-    "XcodeGrep",
-    "XcodeGlob",
     "BuildProject",
     "GetBuildLog",
     "GetTargetBuildSettings",
+    "XcodeRead",
+    "XcodeGrep",
+    "XcodeGlob",
+    "XcodeRefreshCodeIssuesInFile",
+    "XcodeListRunDestinations",
+    "RunProject",
 ]
+BASE_TOOL_LIMIT = 10
 REQUIRED_TOOLS = {"XcodeOpenWorkspace", "BuildProject", "GetBuildLog"}
 HIGH_RISK_PREFIXES = (
     "Add", "Update", "XcodeRM", "XcodeMV", "XcodeNew", "XcodeWrite", "XcodeUpdate",
+    "XcodeMessageSend",
     "StringCatalog", "Localization", "GetTop", "GetCrashIssueLogs", "GetFieldPerformanceIssueLogs",
 )
 HIGH_RISK_TERMS = (
@@ -160,11 +165,26 @@ def score_tool(definition: dict[str, Any], query: str) -> int:
     return score
 
 
-def rank_tools(catalog: dict[str, dict[str, Any]], query: str, limit: int = 6) -> list[dict[str, Any]]:
+def select_base_tools(catalog: dict[str, dict[str, Any]]) -> list[str]:
+    """Keep the initial schema small while adapting to Xcode's tool changes."""
+    missing = sorted(REQUIRED_TOOLS.difference(catalog))
+    if missing:
+        available = ", ".join(sorted(catalog))
+        raise RuntimeError(f"Xcode MCP is missing required tools {missing}; available tools: {available}")
+    return [name for name in BASE_TOOL_PREFERENCES if name in catalog][:BASE_TOOL_LIMIT]
+
+
+def rank_tools(
+    catalog: dict[str, dict[str, Any]],
+    query: str,
+    limit: int = 6,
+    core_names: set[str] | None = None,
+) -> list[dict[str, Any]]:
     if not query.strip():
         return []
     allow_high_risk = has_high_risk_intent(query)
     capped_limit = max(1, min(8, limit if isinstance(limit, int) else 6))
+    core_names = core_names or set(BASE_TOOL_PREFERENCES)
     deferred = []
     core = []
     for definition in catalog.values():
@@ -174,7 +194,7 @@ def rank_tools(catalog: dict[str, dict[str, Any]], query: str, limit: int = 6) -
         if score <= 0:
             continue
         entry = (score, definition)
-        if definition["name"] in BASE_TOOLS:
+        if definition["name"] in core_names:
             core.append(entry)
         else:
             deferred.append(entry)
@@ -191,9 +211,8 @@ class DeferredXcodeServer:
             self.upstream.initialize()
             definitions = self.upstream.list_tools()
             self.catalog = {definition["name"]: definition for definition in definitions}
-            if not REQUIRED_TOOLS.issubset(self.catalog):
-                raise RuntimeError("Xcode MCP did not provide the required core tools")
-            self.allowed = set(BASE_TOOLS)
+            self.base_tools = select_base_tools(self.catalog)
+            self.allowed = set(self.base_tools)
             self.next_id = 0
         except Exception:
             self.upstream.close()
@@ -205,16 +224,21 @@ class DeferredXcodeServer:
         sys.stdout.buffer.flush()
 
     def visible_tools(self) -> list[dict[str, Any]]:
-        visible = [self.catalog[name] for name in BASE_TOOLS]
+        visible = [self.catalog[name] for name in self.base_tools]
         visible.extend(
             definition for name, definition in self.catalog.items()
-            if name in self.allowed and name not in BASE_TOOLS
+            if name in self.allowed and name not in self.base_tools
         )
         visible.append(SEARCH_DEFINITION)
         return visible
 
     def search(self, arguments: dict[str, Any]) -> dict[str, Any]:
-        matches = rank_tools(self.catalog, str(arguments.get("query", "")), arguments.get("limit", 6))
+        matches = rank_tools(
+            self.catalog,
+            str(arguments.get("query", "")),
+            arguments.get("limit", 6),
+            self.base_tools,
+        )
         added = []
         for definition in matches:
             if definition["name"] not in self.allowed:
@@ -244,7 +268,7 @@ class DeferredXcodeServer:
                 "result": {
                     "protocolVersion": protocol_version,
                     "capabilities": {"tools": {"listChanged": True}},
-                    "serverInfo": {"name": "xcode-mcp-router", "version": "1.4.0"},
+                    "serverInfo": {"name": "xcode-mcp-router", "version": "1.4.1"},
                 },
             })
             return

@@ -79,6 +79,28 @@ try:
 finally:
     client.close()
 
+# Xcode 27.3 removed file tools that were fixed members of the old core list.
+previous_profile = os.environ.get("FAKE_XCODE_PROFILE")
+os.environ["FAKE_XCODE_PROFILE"] = "27.3"
+new_client = McpStdioClient([sys.executable, str(ROOT / "bin" / "xcode_mcp_server.py")], 15)
+try:
+    new_client.initialize()
+    initial_27_3 = new_client.list_tools()
+    names_27_3 = {tool["name"] for tool in initial_27_3}
+    xcode_names_27_3 = names_27_3 - {"xcode_tool_search"}
+    assert len(xcode_names_27_3) == 10, sorted(xcode_names_27_3)
+    assert not {"XcodeRead", "XcodeGrep", "XcodeGlob"} & names_27_3
+    assert {"XcodeRefreshCodeIssuesInFile", "XcodeListRunDestinations", "RunProject"}.issubset(names_27_3)
+    result = new_client.request("tools/call", {"name": "BuildProject", "arguments": {}}, 15)
+    assert result["content"][0]["text"] == "built"
+    print("Xcode 27.3 dynamic core selection: OK")
+finally:
+    new_client.close()
+    if previous_profile is None:
+        os.environ.pop("FAKE_XCODE_PROFILE", None)
+    else:
+        os.environ["FAKE_XCODE_PROFILE"] = previous_profile
+
 # Unsupported upstream versions fail validation and are closed deterministically.
 bad_client = McpStdioClient([sys.executable, str(ROOT / "tests" / "fake_bad_protocol.py")], 5)
 try:

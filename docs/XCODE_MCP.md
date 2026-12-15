@@ -1,6 +1,6 @@
 # Xcode MCP 完整能力与 deferred 调用说明
 
-本工具通过 Apple 自带的 `xcrun mcpbridge` 获取 Xcode 能力。当前在 **Xcode 27.1** 上可发现并接入 **54 个工具**，但不会把它们默认全部展开到模型上下文。
+本工具通过 Apple 自带的 `xcrun mcpbridge` 获取 Xcode 能力。已核对 **Xcode 27.1 的 54 个工具**和 **Xcode 27.3（27C47）的 51 个工具**；不会把它们默认全部展开到模型上下文。
 
 ## 1. deferred 架构
 
@@ -18,28 +18,31 @@ xcode_mcp_server.py
 /usr/bin/xcrun mcpbridge
 ```
 
-- 工具目录由 Xcode 动态提供，其他版本可能增减。
+- 工具目录由 Xcode 动态提供，其他版本可能增减。核心集合按实际目录选择：跳过当前 Xcode 已移除的工具，并补足构建、诊断和运行目标工具；必需的工作区/构建/日志工具缺失时会明确报错，而不是因固定名称触发 `KeyError`。
 - `initialize` 按支持版本集合协商；客户端版本受支持时回显，未知版本回退到服务端支持的 `2025-11-25`，由客户端决定是否继续。上游返回版本也会校验，不能任意接受未知版本。
 - 每个新 MCP 进程从核心集合开始；恢复 ACP 会话后可再次搜索。
 - 新增工具在当前会话内保持，不随消息反复收缩，降低 schema 前缀和 KV Cache 抖动。
 
 ## 2. 首轮核心集合
 
-默认公开以下 10 个 Xcode 工具及 `xcode_tool_search`：
+两个版本都默认公开 10 个 Xcode 工具及 `xcode_tool_search`，但具体成员随安装目录变化：
 
-| 工具 | 用途 |
-|---|---|
-| `XcodeOpenWorkspace` | 打开项目并获得工作区标识 |
-| `XcodeListWorkspaces` | 列出打开的工作区 |
-| `XcodeListSchemes` | 查看 Scheme 和活动项 |
-| `XcodeListTargets` | 查看 Target 和产品类型 |
-| `XcodeRead` | 读取项目文件 |
-| `XcodeGrep` | 搜索项目内容 |
-| `XcodeGlob` | 按通配符查找文件 |
-| `BuildProject` | 构建项目并等待结果 |
-| `GetBuildLog` | 获取构建日志 |
-| `GetTargetBuildSettings` | 读取 Target 构建设置 |
-| `xcode_tool_search` | 按任务搜索并挂载 deferred 工具 |
+| 工具 | 用途 | Xcode 版本差异 |
+|---|---|---|
+| `XcodeOpenWorkspace` | 打开项目并获得工作区标识 | 两者 |
+| `XcodeListWorkspaces` | 列出打开的工作区 | 两者 |
+| `XcodeListSchemes` | 查看 Scheme 和活动项 | 两者 |
+| `XcodeListTargets` | 查看 Target 和产品类型 | 两者 |
+| `BuildProject` | 构建项目并等待结果 | 两者 |
+| `GetBuildLog` | 获取构建日志 | 两者 |
+| `GetTargetBuildSettings` | 读取 Target 构建设置 | 两者 |
+| `XcodeRead` | 读取项目文件 | 仅 27.1；27.3 已移除 |
+| `XcodeGrep` | 搜索项目内容 | 仅 27.1；27.3 已移除 |
+| `XcodeGlob` | 按通配符查找文件 | 仅 27.1；27.3 已移除 |
+| `XcodeRefreshCodeIssuesInFile` | 获取文件编译诊断 | 27.3 核心；27.1 可搜索加载 |
+| `XcodeListRunDestinations` | 列出运行目标 | 27.3 核心；27.1 可搜索加载 |
+| `RunProject` | 构建并运行当前 Scheme | 27.3 核心；27.1 可搜索加载 |
+| `xcode_tool_search` | 按任务搜索并挂载 deferred 工具 | 两者 |
 
 DSH 自带的文件、shell 和其他工具不因 deferred 而被删除。
 
@@ -66,7 +69,7 @@ DSH 自带的文件、shell 和其他工具不因 deferred 而被删除。
 
 `tools/list` 和 `tools/call` 使用同一允许集合：deferred 工具在搜索加入前不能直接调用，只有核心工具或本轮已加入的工具才会被转发到 `mcpbridge`。搜索加入后，后续步骤才可执行对应工具。
 
-## 4. 完整工具目录
+## 4. 完整工具目录（27.1；27.3 差异见下）
 
 ### 工作区、Scheme、Target 与项目创建（13）
 
@@ -154,7 +157,7 @@ XcodeOpenWorkspace（如需要）
 
 没有测试 Target 或活动 Test Plan 时，工具可能返回“没有测试”，不代表 MCP 连接失败。
 
-### Apple 文档与本地化（5）
+### Apple 文档与本地化（27.1 为 5；27.3 为 8）
 
 | 工具 | 用途 |
 |---|---|
@@ -163,6 +166,11 @@ XcodeOpenWorkspace（如需要）
 | `StringCatalogContext` | 读取 String Catalog 键的上下文和源语言值 |
 | `StringCatalogRead` | 按翻译状态读取 String Catalog 键 |
 | `StringCatalogEdit` | 写入翻译、变体和复数形式 |
+| `LocalizationStatus` | 统计翻译进度、字符串提取方式和校验问题 |
+| `StringCatalogReadMetadata` | 批量读取字符串状态、符号名、源值和校验问题 |
+| `StringCatalogTranslationContext` | 读取翻译上下文和源语言值 |
+| `StringCatalogWriteStrings` | 新增、修改或删除非翻译类字符串及元数据 |
+| `StringCatalogWriteTranslation` | 写入指定语言的翻译 |
 
 在 Agent 中使用本地化工具时，应遵循工具描述中的前置要求，先加载对应的 `xcode-integration:translation-coordinator` 或 `xcode-integration:translation` 指令；本仓库不伪造这些技能。
 
@@ -176,6 +184,44 @@ XcodeOpenWorkspace（如需要）
 | `GetFieldPerformanceIssueLogs` | 获取指定性能问题的详细日志和分析 |
 
 这些工具依赖 App 的 Bundle ID、版本、平台、Apple 报表权限和可用数据。无权限或无数据时会返回明确错误。
+
+### 测试覆盖率与 Xcode 消息
+
+| 工具 | 用途 |
+|---|---|
+| `GetCodeCoverage` | 只读最近一次测试已收集的代码覆盖率，不会自行运行测试或修改测试计划 |
+| `XcodeMessageSend` | 向 Xcode 发送点分名称消息；`messages.list` 可发现可调用消息，属于高风险通用入口 |
+
+### Xcode 27.3 目录变化
+
+27.3 共 51 个工具。下列 10 个旧工具被移除，旧配置或自动化不应再直接调用：
+
+```text
+StringCatalogContext
+StringCatalogEdit
+XcodeGlob
+XcodeGrep
+XcodeLS
+XcodeMV
+XcodeMakeDir
+XcodeRead
+XcodeUpdate
+XcodeWrite
+```
+
+新增下列 7 个工具：
+
+```text
+GetCodeCoverage
+LocalizationStatus
+StringCatalogReadMetadata
+StringCatalogTranslationContext
+StringCatalogWriteStrings
+StringCatalogWriteTranslation
+XcodeMessageSend
+```
+
+27.3 中读取、搜索和编辑源码可继续使用 DSH 自带的 Read、Grep、Glob、Edit、Write 等文件工具；它们不依赖已移除的 Xcode 项目导航器工具。`StringCatalogTranslationContext` 和 `StringCatalogWriteTranslation` 仍要求先激活 Xcode 的 `xcode-integration:translation` 技能。
 
 ## 5. 通用命令行
 
@@ -211,7 +257,7 @@ python3 scripts/xcode_mcp.py device-state \
 - 凭证只能存 DSH 凭证服务，不写入仓库、Xcode Environment 或文档。
 - 设备会话 key 是工具链必需的临时凭据，模型在 Start/Synthesize/End 等连续调用中使用；不得把它写入公开文档或提交到仓库。
 - 不自动启用 Xcode MCP，不执行 sudo，不设置“允许所有 Agent”。首次只授权当前 Agent 和必要工作区。
-- `XcodeWrite`、`XcodeUpdate`、`XcodeMV`、`XcodeRM`、`XcodeNewProject`、`XcodeNewTarget` 及配置修改工具会改变项目，调用前应明确目标并备份。
+- `XcodeWrite`、`XcodeUpdate`、`XcodeMV`、`XcodeRM`、`XcodeNewProject`、`XcodeNewTarget`、`XcodeMessageSend`、`StringCatalogWriteStrings`、`StringCatalogWriteTranslation` 及配置修改工具会改变项目或 Xcode 状态，调用前应明确目标并备份。
 - 崩溃、性能和文档工具可能访问 Apple 服务，只发送完成任务所需的查询和标识。
 - ACP 代理只创建并清理自己的进程组，不触碰 XcodeService 或其他用户进程。
 

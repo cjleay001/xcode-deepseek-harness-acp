@@ -1,8 +1,31 @@
 {
   "name": "xcode-deepseek-harness-acp",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "One-click Xcode ACP integration for DeepSeek Harness",
+  "homepage": "https://github.com/cjleay001/xcode-deepseek-harness-acp",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cjleay001/xcode-deepseek-harness-acp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/cjleay001/xcode-deepseek-harness-acp/issues"
+  },
+  "license": "MIT",
+  "author": "cjleay001",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "xcode",
+    "xcode-acp",
+    "xcode-mcp",
+    "ios",
+    "macos",
+    "swift",
+    "simulator",
+    "mcp",
+    "acp"
+  ],
   "type": "module",
   "exports": {
     ".": "./index.js",
